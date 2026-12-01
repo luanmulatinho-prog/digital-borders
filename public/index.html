@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Digital Borders — Online</title>
+  <style>
+    :root {
+      --bg: #070b10;
+      --panel: #0e1621;
+      --panel-2: #131e2e;
+      --border: #1e2f46;
+      --text: #e6eef8;
+      --muted: #8fa3bd;
+      --accent: #00e5ff;
+      --danger: #ff3b5c;
+      --warn: #ffb800;
+      --ok: #00e676;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #0f1b2d 0%, var(--bg) 68%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: rgba(14, 22, 33, 0.94);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+      margin-bottom: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    h1 {
+      font-size: 2rem;
+      letter-spacing: 2px;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+
+    h2 {
+      font-size: 1.25rem;
+      margin-bottom: 12px;
+      color: var(--accent);
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin-top: 6px;
+      margin-bottom: 18px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    input, textarea, select {
+      width: 100%;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 11px 13px;
+      font-size: 0.98rem;
+      margin-bottom: 14px;
+    }
+
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      background: var(--accent);
+      color: #041018;
+      border: none;
+      border-radius: 8px;
+      padding: 11px 18px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.95rem;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    button:hover:not(:disabled) { transform: translateY(-1px); opacity: 0.94; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    button.ok { background: var(--ok); color: #04160d; }
+    button.danger { background: var(--danger); color: #fff; }
+    button.warn { background: var(--warn); color: #1b1200; }
+
+    .hidden { display: none !important; }
+
+    .room-code {
+      font-family: monospace;
+      font-size: 1.8rem;
+      letter-spacing: 4px;
+      color: var(--accent);
+      background: var(--panel-2);
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px dashed var(--accent);
+      display: inline-block;
+      margin: 8px 0 14px;
+    }
+
+    .hud {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .hud-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+
+    .hud-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; }
+    .hud-val { font-size: 1.25rem; font-weight: 700; margin-top: 4px; }
+
+    .agent-monitor {
+      border: 1px solid var(--accent);
+      background: linear-gradient(90deg, rgba(0, 229, 255, 0.12), rgba(14, 22, 33, 0.95));
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
+    }
+
+    .agent-monitor-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .agent-monitor-main {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .participant-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+    }
+
+    .mark-ai { border-left: 5px solid var(--ok) !important; }
+    .mark-unsure { border-left: 5px solid var(--warn) !important; }
+    .mark-human { border-left: 5px solid var(--danger) !important; }
+
+    .badge {
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      margin-left: 6px;
+      display: inline-block;
+    }
+
+    .badge-suspect { background: rgba(255, 184, 0, 0.2); color: var(--warn); border: 1px solid var(--warn); }
+    .badge-declared { background: rgba(0, 229, 255, 0.18); color: var(--accent); border: 1px solid var(--accent); }
+    .badge-agent { background: rgba(0, 230, 118, 0.2); color: var(--ok); border: 1px solid var(--ok); }
+
+    .big-announce {
+      text-align: center;
+      padding: 40px 20px;
+    }
+
+    .big-announce .agent-name {
+      font-size: 2.3rem;
+      color: var(--accent);
+      margin: 14px 0;
+      font-weight: 800;
+    }
+
+    .timer {
+      font-family: monospace;
+      font-size: 1.5rem;
+      color: var(--warn);
+      font-weight: 700;
+    }
+
+    .answer-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+
+    .toast {
+      background: rgba(0, 229, 255, 0.14);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+    }
+
+    .err {
+      background: rgba(255, 59, 92, 0.16);
+      border: 1px solid var(--danger);
+      color: #ff9eb0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="alert-box" class="hidden"></div>
+
+    <!-- TELA INICIAL -->
+    <section id="screen-home" class="card">
+      <h1>Digital Borders</h1>
+      <p class="subtitle">Apenas IAs podem atravessar a fronteira. Identifique e bloqueie os humanos infiltrados.</p>
+
+      <label for="player-name">Seu Codinome</label>
+      <input id="player-name" type="text" maxlength="24" placeholder="Ex.: Operador-01" />
+
+      <div class="row">
+        <button id="btn-create-room">Criar Sala</button>
+        <button id="btn-show-join" class="secondary">Entrar</button>
+      </div>
+
+      <div id="join-box" class="hidden" style="margin-top: 18px;">
+        <label for="room-code-input">Código da Sala</label>
+        <input id="room-code-input" type="text" maxlength="7" placeholder="ABC-123" style="text-transform: uppercase;" />
+        <button id="btn-confirm-join">Conectar à Sala</button>
+      </div>
+    </section>
+
+    <!-- LOBBY -->
+    <section id="screen-lobby" class="card hidden">
+      <h2>Lobby da Fronteira</h2>
+      <div>Código da Sala:</div>
+      <div id="lobby-code" class="room-code">---</div>
+
+      <div id="lobby-players" style="margin-bottom: 16px;"></div>
+
+      <div class="row">
+        <button id="btn-start-inspection" class="ok hidden">Iniciar Inspeção</button>
+        <button id="btn-leave-lobby" class="secondary">Voltar</button>
+      </div>
+    </section>
+
+    <!-- PARTIDA -->
+    <section id="screen-game" class="hidden">
+      <div class="card">
+        <div class="hud">
+          <div class="hud-box">
+            <div class="hud-label">Identidade Secreta</div>
+            <div id="hud-role" class="hud-val">---</div>
+          </div>
+          <div class="hud-box">
+            <div class="hud-label">Seus Pontos</div>
+            <div id="hud-points" class="hud-val">0</div>
+          </div>
+          <div class="hud-box">
+            <div class="hud-label">Rodada</div>
+            <div id="hud-round" class="hud-val">0 / 0</div>
+          </div>
+          <div class="hud-box">
+            <div class="hud-label">Cronômetro</div>
+            <div id="hud-timer" class="hud-val timer">--</div>
+          </div>
+        </div>
+
+        <div class="agent-monitor">
+          <div class="agent-monitor-title">Monitor de Atividade do Agente</div>
+          <div id="monitor-agent-name" class="agent-monitor-main">Agente: ---</div>
+          <div id="monitor-agent-activity" class="subtitle" style="margin: 4px 0 0;">---</div>
+        </div>
+      </div>
+
+      <!-- FASE DE ROTA -->
+      <div id="box-route" class="card hidden">
+        <h2>Fase de Rota</h2>
+        <p class="subtitle">Escolha no máximo 1 ação nesta Fase de Rota. O Host controla quando a rodada começa.</p>
+
+        <div id="route-actions-panel">
+          <div class="row" style="margin-bottom: 14px;">
+            <button id="act-declare" class="secondary">Declarar Humanidade (1x/jogo)</button>
+          </div>
+
+          <div class="row" style="margin-bottom: 14px;">
+            <select id="select-suspect-target" style="flex: 1; margin-bottom: 0;"></select>
+            <button id="act-suspect" class="warn">Apontar Suspeito (1x/fase)</button>
+          </div>
+
+          <div class="row" style="margin-bottom: 14px;">
+            <select id="select-consult-target" style="flex: 1; margin-bottom: 0;"></select>
+            <button id="act-consult" class="secondary">Consultar Central (1x/jogo)</button>
+          </div>
+
+          <div id="general-question-box" class="hidden" style="margin-top: 14px;">
+            <label for="general-question-input">Pergunta Geral (Exclusivo 1º ou Último Agente)</label>
+            <input id="general-question-input" type="text" maxlength="160" placeholder="Digite a pergunta para todos..." />
+            <button id="act-question">Enviar Pergunta Geral (60s)</button>
+          </div>
+        </div>
+
+        <div style="margin-top: 18px;">
+          <button id="btn-host-start-round" class="ok hidden">Encerrar Fase de Rota & Iniciar Rodada</button>
+        </div>
+      </div>
+
+      <!-- PERGUNTA GERAL (60s) -->
+      <div id="box-question" class="card hidden">
+        <h2>Pergunta Geral</h2>
+        <p id="question-prompt" style="font-size: 1.15rem; margin: 12px 0;"></p>
+        <div id="question-answer-form">
+          <label for="question-answer-input">Sua Resposta</label>
+          <textarea id="question-answer-input" rows="3" maxlength="240" placeholder="Responda antes do tempo acabar..."></textarea>
+          <button id="btn-send-answer">Enviar Resposta</button>
+        </div>
+        <div id="question-answered-msg" class="toast hidden">Resposta enviada! Aguardando os demais participantes...</div>
+      </div>
+
+      <!-- MURAL DE RESPOSTAS -->
+      <div id="box-answers-board" class="card hidden">
+        <h2>Mural de Respostas</h2>
+        <p class="subtitle">Analise as respostas antes do início da inspeção.</p>
+        <div id="answers-list"></div>
+        <button id="btn-host-after-board" class="ok hidden">Avançar para a Rodada</button>
+      </div>
+
+      <!-- ANÚNCIO DO AGENTE (5s) -->
+      <div id="box-announce" class="card big-announce hidden">
+        <div>NOVO AGENTE DE CONTROLE</div>
+        <div id="announce-agent-name" class="agent-name">---</div>
+        <div id="announce-countdown" class="timer">5s</div>
+      </div>
+
+      <!-- FASE DE SOLICITAÇÃO (30s) -->
+      <div id="box-request" class="card hidden">
+        <h2>Fase de Solicitação de Acesso</h2>
+        <p class="subtitle">Solicitantes têm 30s para decidir se pedem acesso ao Agente.</p>
+        <div id="request-choice-buttons" class="row">
+          <button id="btn-req-yes" class="ok">Solicitar Acesso</button>
+          <button id="btn-req-no" class="danger">Não Solicitar</button>
+        </div>
+        <div id="request-done-msg" class="toast hidden">Sua decisão de solicitação foi registrada.</div>
+      </div>
+
+      <!-- INSPEÇÃO (30s POR SOLICITANTE) -->
+      <div id="box-inspection" class="card hidden">
+        <h2>Cabine de Inspeção</h2>
+        <div id="inspection-current" style="font-size: 1.15rem; margin-bottom: 14px;"></div>
+
+        <div id="agent-decision-buttons" class="row hidden" style="margin-bottom: 16px;">
+          <button id="btn-grant" class="ok">Conceder Acesso</button>
+          <button id="btn-deny" class="danger">Negar Acesso</button>
+        </div>
+
+        <div id="inspection-results-list"></div>
+      </div>
+
+      <!-- RELATÓRIO DA CENTRAL -->
+      <div id="box-central-report" class="card hidden">
+        <h2>Relatório da Central</h2>
+        <p id="central-report-text" style="font-size: 1.1rem; margin: 12px 0 18px;"></p>
+        <button id="btn-ack-report" class="ok">Continuar Operação</button>
+      </div>
+
+      <!-- LISTA DE PARTICIPANTES E MARCADORES PESSOAIS -->
+      <div class="card">
+        <h2>Participantes da Rede (Marcadores Pessoais)</h2>
+        <p class="subtitle">Marque como IA (verde), ? (amarelo) ou Humano (vermelho). Clique novamente para limpar.</p>
+        <div id="participants-list"></div>
+      </div>
+    </section>
+
+    <!-- TELA FINAL -->
+    <section id="screen-finished" class="card hidden">
+      <h1>Relatório Final da Fronteira</h1>
+      <div id="final-winner" class="toast" style="margin-top: 14px; font-size: 1.15rem;"></div>
+      <div id="final-ranking"></div>
+      <button id="btn-play-again" style="margin-top: 16px;">Nova Partida</button>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    // Marcadores pessoais locais: { [participantId]: 'ai' | 'unsure' | 'human' }
+    const personalMarks = {};
+    let latestState = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function showAlert(msg, isError = false) {
+      const box = $("alert-box");
+      box.className = isError ? "err" : "toast";
+      box.textContent = msg;
+      box.classList.remove("hidden");
+      setTimeout(() => box.classList.add("hidden"), 3500);
+    }
+
+    function showScreen(screenId) {
+      ["screen-home", "screen-lobby", "screen-game", "screen-finished"].forEach((id) => {
+        $(id).classList.toggle("hidden", id !== screenId);
+      });
+    }
+
+    socket.on("error_msg", (msg) => showAlert(msg, true));
+
+    socket.on("consult_result", ({ targetName, role }) => {
+      showAlert(`CENTRAL: ${targetName} é ${role}.`, false);
+    });
+
+    $("btn-show-join").addEventListener("click", () => {
+      $("join-box").classList.toggle("hidden");
+    });
+
+    $("btn-create-room").addEventListener("click", () => {
+      socket.emit("create_room", { name: $("player-name").value });
+    });
+
+    $("btn-confirm-join").addEventListener("click", () => {
+      socket.emit("join_room", {
+        name: $("player-name").value,
+        code: $("room-code-input").value
+      });
+    });
+
+    $("btn-leave-lobby").addEventListener("click", () => {
+      window.location.reload();
+    });
+
+    $("btn-start-inspection").addEventListener("click", () => {
+      socket.emit("start_inspection");
+    });
+
+    socket.on("lobby_state", (lobby) => {
+      showScreen("screen-lobby");
+      $("lobby-code").textContent = lobby.code;
+
+      const listEl = $("lobby-players");
+      listEl.innerHTML = lobby.players
+        .map((p) => `<div class="participant-item"><span>${p.name}</span><span>${p.isHost ? "HOST" : "JOGADOR"}</span></div>`)
+        .join("");
+
+      const amIHost = lobby.players.some((p) => p.id === socket.id) || lobby.hostId === latestState?.me?.id;
+      $("btn-start-inspection").classList.toggle("hidden", lobby.hostId !== getMyLobbyId(lobby));
+    });
+
+    let myLobbyId = null;
+    socket.on("connect", () => {
+      // Será substituído pelo id da sala quando receber lobby_state / room_state
+    });
+
+    function getMyLobbyId(lobby) {
+      if (latestState && latestState.me) return latestState.me.id;
+      const found = lobby.players.find((p) => p.name === $("player-name").value.trim());
+      if (found) myLobbyId = found.id;
+      return myLobbyId;
+    }
+
+    socket.on("room_state", (state) => {
+      latestState = state;
+      myLobbyId = state.me.id;
+
+      if (state.phase === "finished") {
+        renderFinished(state);
+        return;
+      }
+
+      showScreen("screen-game");
+
+      $("hud-role").textContent = state.me.role;
+      $("hud-points").textContent = state.me.points;
+      $("hud-round").textContent = `${state.roundIndex + 1} / ${state.totalRounds}`;
+      $("hud-timer").textContent = state.timerSeconds > 0 ? `${state.timerSeconds}s` : "--";
+
+      const agent = state.participants.find((p) => p.id === state.agentId);
+      $("monitor-agent-name").textContent = `Agente: ${agent ? agent.name : "---"}`;
+      $("monitor-agent-activity").textContent = state.agentActivity || "";
+
+      // Oculta todas as caixas de fase antes de exibir a atual
+      [
+        "box-route",
+        "box-question",
+        "box-answers-board",
+        "box-announce",
+        "box-request",
+        "box-inspection",
+        "box-central-report"
+      ].forEach((id) => $(id).classList.add("hidden"));
+
+      const isHost = state.me.id === state.hostId;
+      const isAgent = state.me.id === state.agentId;
+
+      if (state.phase === "route") {
+        $("box-route").classList.remove("hidden");
+        $("btn-host-start-round").classList.toggle("hidden", !isHost);
+
+        const acted = state.me.hasActedInRoute;
+        $("act-declare").disabled = acted || state.me.usedDeclare;
+
+        const others = state.participants.filter((p) => p.id !== state.me.id);
+        const suspectSel = $("select-suspect-target");
+        const consultSel = $("select-consult-target");
+        const optsHtml = others.map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
+        suspectSel.innerHTML = optsHtml;
+        consultSel.innerHTML = optsHtml;
+
+        $("act-suspect").disabled = acted;
+        $("act-consult").disabled = acted || state.me.usedConsult;
+
+        const isFirstOrLast =
+          state.roundIndex === 0 || state.roundIndex === state.totalRounds - 1;
+        $("general-question-box").classList.toggle("hidden", !(isAgent && isFirstOrLast));
+        $("act-question").disabled = acted;
+      }
+
+      if (state.phase === "question") {
+        $("box-question").classList.remove("hidden");
+        $("question-prompt").textContent = `"${state.questionText}" (Enviada por ${state.questionAskedBy})`;
+        const alreadyAnswered = state.questionAnswers.some((a) => a.participantId === state.me.id);
+        $("question-answer-form").classList.toggle("hidden", alreadyAnswered);
+        $("question-answered-msg").classList.toggle("hidden", !alreadyAnswered);
+      }
+
+      if (state.phase === "answers_board") {
+        $("box-answers-board").classList.remove("hidden");
+        $("answers-list").innerHTML = state.questionAnswers
+          .map((a) => `<div class="answer-card"><strong>${a.name}:</strong> ${a.answer}</div>`)
+          .join("");
+        $("btn-host-after-board").classList.toggle("hidden", !isHost);
+      }
+
+      if (state.phase === "announce") {
+        $("box-announce").classList.remove("hidden");
+        $("announce-agent-name").textContent = agent ? agent.name : "---";
+        $("announce-countdown").textContent = `${state.timerSeconds}s`;
+      }
+
+      if (state.phase === "request") {
+        $("box-request").classList.remove("hidden");
+        if (isAgent) {
+          $("request-choice-buttons").classList.add("hidden");
+          $("request-done-msg").textContent = "Você é o Agente desta rodada. Aguardando os solicitantes.";
+          $("request-done-msg").classList.remove("hidden");
+        } else {
+          $("request-choice-buttons").classList.toggle("hidden", state.me.decidedRequest);
+          $("request-done-msg").textContent = "Sua decisão de solicitação foi registrada.";
+          $("request-done-msg").classList.toggle("hidden", !state.me.decidedRequest);
+        }
+      }
+
+      if (state.phase === "inspection") {
+        $("box-inspection").classList.remove("hidden");
+        const insp = state.inspection;
+        const currentTarget = insp && insp.currentRequesterId
+          ? state.participants.find((p) => p.id === insp.currentRequesterId)
+          : null;
+
+        $("inspection-current").textContent = currentTarget
+          ? `Solicitante em análise: ${currentTarget.name} (${state.timerSeconds}s)`
+          : "Encerrando inspeções da rodada...";
+
+        $("agent-decision-buttons").classList.toggle("hidden", !(isAgent && currentTarget));
+
+        $("inspection-results-list").innerHTML = (insp?.results || [])
+          .map((r) => `<div class="participant-item"><span>${r.targetName}</span><strong>${r.statusLabel}</strong></div>`)
+          .join("");
+      }
+
+      if (state.phase === "central_report" && state.me.centralReport) {
+        $("box-central-report").classList.remove("hidden");
+        const rep = state.me.centralReport;
+        $("central-report-text").textContent =
+          `Rodada ${rep.round} concluída — Acertos: ${rep.hits} | Erros: ${rep.errors} (+${rep.pointsEarned} pts)`;
+      }
+
+      renderParticipants(state);
+    });
+
+    function renderParticipants(state) {
+      const container = $("participants-list");
+      container.innerHTML = state.participants
+        .map((p) => {
+          const mark = personalMarks[p.id] || "";
+          const markClass =
+            mark === "ai" ? "mark-ai" : mark === "unsure" ? "mark-unsure" : mark === "human" ? "mark-human" : "";
+
+          const badges = [
+            p.id === state.agentId ? `<span class="badge badge-agent">AGENTE</span>` : "",
+            p.suspected ? `<span class="badge badge-suspect">SUSPEITO</span>` : "",
+            p.declaredHuman ? `<span class="badge badge-declared">DECLAROU HUMANIDADE</span>` : ""
+          ].join("");
+
+          return `
+            <div class="participant-item ${markClass}">
+              <div>
+                <strong>${p.name}</strong> ${p.id === state.me.id ? "(Você)" : ""}
+                ${badges}
+              </div>
+              <div class="row" style="gap: 6px;">
+                <button class="secondary" style="padding: 6px 10px; font-size: 0.8rem;" onclick="toggleMark('${p.id}', 'ai')">IA</button>
+                <button class="secondary" style="padding: 6px 10px; font-size: 0.8rem;" onclick="toggleMark('${p.id}', 'unsure')">?</button>
+                <button class="secondary" style="padding: 6px 10px; font-size: 0.8rem;" onclick="toggleMark('${p.id}', 'human')">Humano</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    window.toggleMark = function (id, type) {
+      if (personalMarks[id] === type) {
+        delete personalMarks[id];
+      } else {
+        personalMarks[id] = type;
+      }
+      if (latestState) renderParticipants(latestState);
+    };
+
+    $("act-declare").addEventListener("click", () => {
+      socket.emit("route_action", { action: "declare_human" });
+    });
+
+    $("act-suspect").addEventListener("click", () => {
+      socket.emit("route_action", {
+        action: "suspect",
+        targetId: $("select-suspect-target").value
+      });
+    });
+
+    $("act-consult").addEventListener("click", () => {
+      socket.emit("route_action", {
+        action: "consult",
+        targetId: $("select-consult-target").value
+      });
+    });
+
+    $("act-question").addEventListener("click", () => {
+      socket.emit("route_action", {
+        action: "question",
+        question: $("general-question-input").value
+      });
+    });
+
+    $("btn-send-answer").addEventListener("click", () => {
+      socket.emit("submit_question_answer", {
+        answer: $("question-answer-input").value
+      });
+    });
+
+    $("btn-host-start-round").addEventListener("click", () => {
+      socket.emit("host_advance_from_route");
+    });
+
+    $("btn-host-after-board").addEventListener("click", () => {
+      socket.emit("host_advance_from_route");
+    });
+
+    $("btn-req-yes").addEventListener("click", () => {
+      socket.emit("request_access_choice", { wantsAccess: true });
+    });
+
+    $("btn-req-no").addEventListener("click", () => {
+      socket.emit("request_access_choice", { wantsAccess: false });
+    });
+
+    $("btn-grant").addEventListener("click", () => {
+      socket.emit("agent_decide", { grant: true });
+    });
+
+    $("btn-deny").addEventListener("click", () => {
+      socket.emit("agent_decide", { grant: false });
+    });
+
+    $("btn-ack-report").addEventListener("click", () => {
+      socket.emit("ack_central_report");
+    });
+
+    function renderFinished(state) {
+      showScreen("screen-finished");
+      const w = state.finalResults?.winner;
+      $("final-winner").textContent = w
+        ? `Vencedor: ${w.name} (${w.role}) — ${w.points} pontos`
+        : "Fim de jogo";
+
+      $("final-ranking").innerHTML = (state.finalResults?.ranking || [])
+        .map((r) => `
+          <div class="participant-item">
+            <div>
+              <strong>#${r.position} ${r.name}</strong>
+              <span class="badge ${r.isAI ? "badge-declared" : "badge-suspect"}">${r.role}${r.aiModel ? " • " + r.aiModel : ""}</span>
+            </div>
+            <strong>${r.points} pts</strong>
+          </div>
+        `)
+        .join("");
+    }
+
+    $("btn-play-again").addEventListener("click", () => {
+      window.location.reload();
+    });
+  </script>
+</body>
+</html>
