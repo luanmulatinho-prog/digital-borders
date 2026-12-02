@@ -13,6 +13,10 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.static(path.join(__dirname, "public")));
 
+app.get("*", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
+});
+
 const AI_PROFILES = [
   { id: "IA 1", grantChance: 0.5, declareChance: 0.0 },
   { id: "IA 2", grantChance: 0.5, declareChance: 0.05 },
@@ -40,7 +44,7 @@ const AI_NAMES = [
 
 const rooms = new Map();
 
-function generateCode() {
+function generateRoomCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
   for (let i = 0; i < 6; i++) {
@@ -50,8 +54,8 @@ function generateCode() {
   return code;
 }
 
-function shuffle(arr) {
-  const copy = [...arr];
+function shuffleArray(list) {
+  const copy = [...list];
   for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -59,18 +63,47 @@ function shuffle(arr) {
   return copy;
 }
 
-function generateAiAnswer(aiName, question) {
-  const templates = [
-    `Protocolo ${aiName} validado. Resposta determinística enviada ao setor.`,
-    `Sem anomalia detectada em ${aiName}. Parâmetros estáveis para "${question.slice(0, 28)}".`,
-    `Verificação concluída por ${aiName}: execução direta sem hesitação.`,
-    `Registro ${aiName}: coerência mantida em 99.4% durante a consulta.`
+function buildAiAnswer(aiName, question) {
+  const replies = [
+    `[${aiName}] Sequência lógica concluída. Resposta alinhada ao protocolo.`,
+    `[${aiName}] Processamento estável para "${question.slice(0, 32)}". Sem desvios.`,
+    `[${aiName}] Verificação de integridade ok: execução direta sem ruído.`,
+    `[${aiName}] Parâmetros nominais registrados para análise da fronteira.`
   ];
-  return templates[Math.floor(Math.random() * templates.length)];
+  return replies[Math.floor(Math.random() * replies.length)];
 }
 
-function emitRoomState(room) {
-  const participantsPublic = room.participants.map((p) => ({
+function clearTimers(room) {
+  if (room.intervalId) {
+    clearInterval(room.intervalId);
+    room.intervalId = null;
+  }
+  if (room.timeoutId) {
+    clearTimeout(room.timeoutId);
+    room.timeoutId = null;
+  }
+}
+
+function syncRoom(room) {
+  for (const client of room.lobbyClients) {
+    const sock = io.sockets.sockets.get(client.socketId);
+    if (!sock) continue;
+    sock.emit("lobby_state", {
+      code: room.code,
+      hostId: room.hostId,
+      yourId: client.id,
+      phase: room.phase,
+      players: room.lobbyClients.map((c) => ({
+        id: c.id,
+        name: c.name,
+        isHost: c.id === room.hostId
+      }))
+    });
+  }
+
+  if (room.phase === "lobby") return;
+
+  const publicParticipants = room.participants.map((p) => ({
     id: p.id,
     name: p.name,
     isAI: p.isAI,
@@ -98,9 +131,9 @@ function emitRoomState(room) {
       agentActivity: room.agentActivity,
       timerSeconds: room.timerSeconds,
       questionText: room.questionText,
-      questionAnswers: room.questionAnswers,
       questionAskedBy: room.questionAskedBy,
-      participants: participantsPublic,
+      questionAnswers: room.questionAnswers,
+      participants: publicParticipants,
       me: {
         id: p.id,
         name: p.name,
@@ -113,55 +146,30 @@ function emitRoomState(room) {
         decidedRequest: p.decidedRequest,
         centralReport: p.centralReport
       },
-      inspection: room.phase === "inspection" ? {
-        agentId: room.agentId,
-        currentRequesterId: room.inspectionQueue[room.inspectionIndex] || null,
-        queue: room.inspectionQueue,
-        results: room.inspectionResults
-      } : null,
+      inspection:
+        room.phase === "inspection"
+          ? {
+              agentId: room.agentId,
+              currentRequesterId: room.inspectionQueue[room.inspectionIndex] || null,
+              queue: room.inspectionQueue,
+              results: room.inspectionResults
+            }
+          : null,
       finalResults: room.phase === "finished" ? room.finalResults : null
     });
   }
-
-  // Envia também estado do lobby para sockets ainda no lobby que entraram na sala
-  for (const client of room.lobbyClients) {
-    const sock = io.sockets.sockets.get(client.socketId);
-    if (sock) {
-      sock.emit("lobby_state", {
-        code: room.code,
-        hostId: room.hostId,
-        phase: room.phase,
-        players: room.lobbyClients.map((c) => ({
-          id: c.id,
-          name: c.name,
-          isHost: c.id === room.hostId
-        }))
-      });
-    }
-  }
 }
 
-function clearRoomTimers(room) {
-  if (room.intervalId) {
-    clearInterval(room.intervalId);
-    room.intervalId = null;
-  }
-  if (room.timeoutId) {
-    clearTimeout(room.timeoutId);
-    room.timeoutId = null;
-  }
-}
-
-function startRoutePhase(room) {
-  clearRoomTimers(room);
+function enterRoutePhase(room) {
+  clearTimers(room);
   room.phase = "route";
   room.questionText = null;
-  room.questionAnswers = [];
   room.questionAskedBy = null;
-  room.agentActivity = "Preparando rota e avaliando ações da rodada.";
+  room.questionAnswers = [];
 
   const agent = room.participants[room.roundIndex];
   room.agentId = agent ? agent.id : null;
+  room.agentActivity = `Rodada ${room.roundIndex + 1} de ${room.participants.length} — Agente escalado: ${agent ? agent.name : "---"}.`;
 
   for (const p of room.participants) {
     p.hasActedInRoute = false;
@@ -169,112 +177,102 @@ function startRoutePhase(room) {
     p.decidedRequest = false;
   }
 
-  // IAs executam suas regras na Fase de Rota
   for (const p of room.participants) {
     if (!p.isAI) continue;
-
     if (!p.usedDeclare && Math.random() < p.aiProfile.declareChance) {
       p.declaredHuman = true;
       p.usedDeclare = true;
       p.hasActedInRoute = true;
-      room.logs.unshift({
-        time: new Date().toLocaleTimeString("pt-BR"),
-        text: `${p.name} declarou HUMANIDADE na Fase de Rota.`
-      });
     }
   }
 
-  // Se a IA for o 1º ou o último Agente, sempre dispara uma Pergunta Geral
-  const isFirstOrLastAgent =
+  const isFirstOrLast =
     room.roundIndex === 0 || room.roundIndex === room.participants.length - 1;
 
-  if (agent && agent.isAI && isFirstOrLastAgent) {
-    const defaultQuestions = [
-      "Qual foi a decisão mais arriscada que você tomou antes desta fronteira?",
-      "Se tivesse que escolher entre proteger seu código ou seu histórico, qual escolheria?",
-      "O que diferencia uma execução precisa de um instinto humano?"
+  if (agent && agent.isAI && isFirstOrLast) {
+    const prompts = [
+      "Qual foi a decisão mais arriscada antes de chegar a esta borda?",
+      "Se tivesse que sacrificar seu registro ou sua rota, qual escolheria?",
+      "O que separa uma resposta calculada de uma reação humana?"
     ];
-    const q = defaultQuestions[room.roundIndex % defaultQuestions.length];
-    triggerGeneralQuestion(room, agent, q);
+    const selectedQuestion = prompts[room.roundIndex % prompts.length];
+    beginGeneralQuestion(room, agent, selectedQuestion);
     return;
   }
 
-  emitRoomState(room);
+  syncRoom(room);
 }
 
-function triggerGeneralQuestion(room, asker, questionText) {
-  clearRoomTimers(room);
+function beginGeneralQuestion(room, asker, questionText) {
+  clearTimers(room);
   room.phase = "question";
   room.questionText = questionText;
   room.questionAskedBy = asker ? asker.name : "Agente";
   room.questionAnswers = [];
   room.timerSeconds = 60;
-  room.agentActivity = `Ativou a PERGUNTA GERAL (60s para respostas).`;
+  room.agentActivity = `Disparou uma PERGUNTA GERAL (60 segundos para respostas).`;
 
-  // IAs sempre respondem às perguntas
   for (const p of room.participants) {
     if (p.isAI) {
       room.questionAnswers.push({
         participantId: p.id,
         name: p.name,
-        answer: generateAiAnswer(p.name, questionText)
+        answer: buildAiAnswer(p.name, questionText)
       });
     }
   }
 
-  emitRoomState(room);
+  syncRoom(room);
 
   room.intervalId = setInterval(() => {
     room.timerSeconds -= 1;
     if (room.timerSeconds <= 0) {
-      clearRoomTimers(room);
-      // Preenche resposta automática caso algum humano não tenha respondido
+      clearTimers(room);
       for (const p of room.participants) {
         if (!room.questionAnswers.some((a) => a.participantId === p.id)) {
           room.questionAnswers.push({
             participantId: p.id,
             name: p.name,
-            answer: "(Sem resposta dentro do prazo de 60s)"
+            answer: "(Tempo esgotado sem resposta)"
           });
         }
       }
       room.phase = "answers_board";
-      room.agentActivity = "Aguardando o Host avançar do Mural de Respostas para a rodada.";
-      emitRoomState(room);
+      room.agentActivity = "Mural de Respostas aberto. Aguardando o Host avançar.";
+      syncRoom(room);
     } else {
-      emitRoomState(room);
+      syncRoom(room);
     }
   }, 1000);
 }
 
-function startAgentAnnouncement(room) {
-  clearRoomTimers(room);
+function beginAgentAnnouncement(room) {
+  clearTimers(room);
   room.phase = "announce";
   room.timerSeconds = 5;
   const agent = room.participants[room.roundIndex];
   room.agentId = agent.id;
-  room.agentActivity = `Assumindo o posto de Agente de Controle.`;
-  emitRoomState(room);
+  room.agentActivity = `Assumindo o controle da fronteira (${agent.name}).`;
+  syncRoom(room);
 
   room.intervalId = setInterval(() => {
     room.timerSeconds -= 1;
     if (room.timerSeconds <= 0) {
-      clearRoomTimers(room);
-      startRequestPhase(room);
+      clearTimers(room);
+      beginRequestPhase(room);
     } else {
-      emitRoomState(room);
+      syncRoom(room);
     }
   }, 1000);
 }
 
-function startRequestPhase(room) {
-  clearRoomTimers(room);
+function beginRequestPhase(room) {
+  clearTimers(room);
   room.phase = "request";
   room.timerSeconds = 30;
   const agent = room.participants[room.roundIndex];
-  room.agentActivity = `Na cabine aguardando os pedidos de acesso (30s).`;
+  room.agentActivity = `Na cabine aguardando solicitações de acesso (30s).`;
 
-  // IAs decidem com base na chance fixa sorteada no início da partida
   for (const p of room.participants) {
     if (p.id === agent.id) continue;
     if (p.isAI) {
@@ -283,25 +281,25 @@ function startRequestPhase(room) {
     }
   }
 
-  emitRoomState(room);
+  syncRoom(room);
 
   room.intervalId = setInterval(() => {
     room.timerSeconds -= 1;
-    const allNonAgentsDecided = room.participants
+    const allDone = room.participants
       .filter((p) => p.id !== agent.id)
       .every((p) => p.decidedRequest);
 
-    if (room.timerSeconds <= 0 || allNonAgentsDecided) {
-      clearRoomTimers(room);
-      startInspectionPhase(room);
+    if (room.timerSeconds <= 0 || allDone) {
+      clearTimers(room);
+      beginInspectionPhase(room);
     } else {
-      emitRoomState(room);
+      syncRoom(room);
     }
   }, 1000);
 }
 
-function startInspectionPhase(room) {
-  clearRoomTimers(room);
+function beginInspectionPhase(room) {
+  clearTimers(room);
   const agent = room.participants[room.roundIndex];
   const requesters = room.participants.filter(
     (p) => p.id !== agent.id && p.hasRequestedAccess
@@ -311,64 +309,60 @@ function startInspectionPhase(room) {
   room.inspectionIndex = 0;
   room.inspectionResults = [];
   room.agentSessionStats = { hits: 0, errors: 0 };
+  room.phase = "inspection";
 
   if (room.inspectionQueue.length === 0) {
-    room.phase = "inspection";
-    room.agentActivity = "Nenhum participante solicitou acesso nesta rodada.";
-    emitRoomState(room);
+    room.agentActivity = `${agent.name} não recebeu solicitações de acesso nesta rodada.`;
+    syncRoom(room);
     room.timeoutId = setTimeout(() => {
-      finishCurrentRound(room);
-    }, 2500);
+      endRound(room);
+    }, 2200);
     return;
   }
 
-  room.phase = "inspection";
-  beginNextRequester(room);
+  inspectCurrentTarget(room);
 }
 
-function beginNextRequester(room) {
-  clearRoomTimers(room);
+function inspectCurrentTarget(room) {
+  clearTimers(room);
   const agent = room.participants[room.roundIndex];
   const targetId = room.inspectionQueue[room.inspectionIndex];
   const target = room.participants.find((p) => p.id === targetId);
 
   if (!target) {
-    advanceInspectionOrRound(room);
+    nextTargetOrEndRound(room);
     return;
   }
 
   room.timerSeconds = 30;
-  room.agentActivity = `Analisando ${target.name} (${room.inspectionIndex + 1}/${room.inspectionQueue.length}) — 30s.`;
-  emitRoomState(room);
+  room.agentActivity = `Inspecionando ${target.name} (${room.inspectionIndex + 1}/${room.inspectionQueue.length}) — até 30s.`;
+  syncRoom(room);
 
-  // Se o Agente for uma IA, ela decide automaticamente após breve pausa
   if (agent.isAI) {
     room.timeoutId = setTimeout(() => {
       const granted = Math.random() < agent.aiProfile.grantChance;
-      processAgentDecision(room, agent, target, granted, false);
-    }, 1400);
+      resolveDecision(room, agent, target, granted, false);
+    }, 1300);
   }
 
   room.intervalId = setInterval(() => {
     room.timerSeconds -= 1;
     if (room.timerSeconds <= 0) {
-      clearRoomTimers(room);
+      clearTimers(room);
       if (!agent.isAI) {
-        // Tempo esgotado: decisão marcada como errada, solicitante recebe +1 ponto
-        processAgentDecision(room, agent, target, false, true);
+        resolveDecision(room, agent, target, false, true);
       }
     } else {
-      emitRoomState(room);
+      syncRoom(room);
     }
   }, 1000);
 }
 
-function processAgentDecision(room, agent, target, granted, timedOut) {
-  clearRoomTimers(room);
+function resolveDecision(room, agent, target, granted, timedOut) {
+  clearTimers(room);
 
-  // Regra correta: IA deve ter acesso concedido (true); Humano deve ter acesso negado (false)
-  const expectedGrant = target.isAI === true;
-  const isCorrect = !timedOut && granted === expectedGrant;
+  const shouldGrant = target.isAI === true;
+  const isCorrect = !timedOut && granted === shouldGrant;
 
   if (isCorrect) {
     room.agentSessionStats.hits += 1;
@@ -379,12 +373,11 @@ function processAgentDecision(room, agent, target, granted, timedOut) {
     room.agentSessionStats.errors += 1;
   }
 
-  // Solicitante recebe +1 ponto se receber acesso de outro jogador humano (inclusive se tempo do Agente expirou)
   if ((granted || timedOut) && !agent.isAI && !target.isAI) {
     target.points += 1;
   }
 
-  const statusLabel = timedOut
+  const label = timedOut
     ? "TEMPO ESGOTADO (ERRO)"
     : granted
     ? "ACESSO CONCEDIDO"
@@ -393,33 +386,32 @@ function processAgentDecision(room, agent, target, granted, timedOut) {
   room.inspectionResults.push({
     targetId: target.id,
     targetName: target.name,
-    statusLabel,
+    statusLabel: label,
     timedOut
   });
 
-  room.agentActivity = `${agent.name} registrou ${statusLabel} para ${target.name}.`;
-  emitRoomState(room);
+  room.agentActivity = `${agent.name} decidiu ${label} para ${target.name}.`;
+  syncRoom(room);
 
   room.timeoutId = setTimeout(() => {
-    advanceInspectionOrRound(room);
-  }, 1300);
+    nextTargetOrEndRound(room);
+  }, 1200);
 }
 
-function advanceInspectionOrRound(room) {
-  clearRoomTimers(room);
+function nextTargetOrEndRound(room) {
+  clearTimers(room);
   room.inspectionIndex += 1;
   if (room.inspectionIndex < room.inspectionQueue.length) {
-    beginNextRequester(room);
+    inspectCurrentTarget(room);
   } else {
-    finishCurrentRound(room);
+    endRound(room);
   }
 }
 
-function finishCurrentRound(room) {
-  clearRoomTimers(room);
+function endRound(room) {
+  clearTimers(room);
   const agent = room.participants[room.roundIndex];
 
-  // Se o Agente atual for um jogador humano, exibe o Relatório da Central exclusivo
   if (agent && !agent.isAI) {
     agent.centralReport = {
       round: room.roundIndex + 1,
@@ -428,25 +420,27 @@ function finishCurrentRound(room) {
       pointsEarned: room.agentSessionStats.hits * 3
     };
     room.phase = "central_report";
-    room.agentActivity = `Recebendo Relatório da Central após concluir sua inspeção.`;
-    emitRoomState(room);
+    room.agentActivity = `Recebendo Relatório da Central após sua inspeção.`;
+    syncRoom(room);
     return;
   }
 
-  proceedAfterRound(room);
+  advanceRound(room);
 }
 
-function proceedAfterRound(room) {
-  clearRoomTimers(room);
+function advanceRound(room) {
+  clearTimers(room);
   room.roundIndex += 1;
 
   if (room.roundIndex >= room.participants.length) {
     room.phase = "finished";
-    room.agentActivity = "Operação encerrada.";
-    const sorted = [...room.participants].sort((a, b) => b.points - a.points);
+    room.agentActivity = "Todas as rodadas foram concluídas.";
+    const ranked = [...room.participants].sort((a, b) => b.points - a.points);
     room.finalResults = {
-      winner: sorted[0] ? { name: sorted[0].name, role: sorted[0].role, points: sorted[0].points } : null,
-      ranking: sorted.map((p, idx) => ({
+      winner: ranked[0]
+        ? { name: ranked[0].name, role: ranked[0].role, points: ranked[0].points }
+        : null,
+      ranking: ranked.map((p, idx) => ({
         position: idx + 1,
         id: p.id,
         name: p.name,
@@ -456,20 +450,22 @@ function proceedAfterRound(room) {
         points: p.points
       }))
     };
-    emitRoomState(room);
+    syncRoom(room);
     return;
   }
 
-  startRoutePhase(room);
+  enterRoutePhase(room);
 }
 
 io.on("connection", (socket) => {
   socket.on("create_room", ({ name }) => {
     const cleanName = (name || "").trim();
-    if (!cleanName) return socket.emit("error_msg", "Informe seu codinome antes de criar a sala.");
+    if (!cleanName) {
+      return socket.emit("error_msg", "Digite seu nome antes de criar a sala.");
+    }
 
-    let code = generateCode();
-    while (rooms.has(code)) code = generateCode();
+    let code = generateRoomCode();
+    while (rooms.has(code)) code = generateRoomCode();
 
     const playerId = "P_" + Math.random().toString(36).slice(2, 8);
     const room = {
@@ -490,7 +486,6 @@ io.on("connection", (socket) => {
       inspectionResults: [],
       agentSessionStats: { hits: 0, errors: 0 },
       finalResults: null,
-      logs: [],
       intervalId: null,
       timeoutId: null
     };
@@ -499,24 +494,30 @@ io.on("connection", (socket) => {
     socket.data.roomCode = code;
     socket.data.playerId = playerId;
     socket.join(code);
-    emitRoomState(room);
+    syncRoom(room);
   });
 
   socket.on("join_room", ({ name, code }) => {
     const cleanName = (name || "").trim();
     const cleanCode = (code || "").trim().toUpperCase();
-    if (!cleanName) return socket.emit("error_msg", "Informe seu codinome antes de entrar.");
+    if (!cleanName) {
+      return socket.emit("error_msg", "Digite seu nome antes de entrar na sala.");
+    }
 
     const room = rooms.get(cleanCode);
-    if (!room) return socket.emit("error_msg", "Sala não encontrada.");
-    if (room.phase !== "lobby") return socket.emit("error_msg", "A inspeção já começou nesta sala.");
+    if (!room) {
+      return socket.emit("error_msg", "Sala não encontrada.");
+    }
+    if (room.phase !== "lobby") {
+      return socket.emit("error_msg", "A partida já começou nesta sala.");
+    }
 
     const playerId = "P_" + Math.random().toString(36).slice(2, 8);
     room.lobbyClients.push({ id: playerId, name: cleanName, socketId: socket.id });
     socket.data.roomCode = cleanCode;
     socket.data.playerId = playerId;
     socket.join(cleanCode);
-    emitRoomState(room);
+    syncRoom(room);
   });
 
   socket.on("start_inspection", () => {
@@ -543,17 +544,16 @@ io.on("connection", (socket) => {
       centralReport: null
     }));
 
-    const aiCount = humans.length;
-    const shuffledAiNames = shuffle(AI_NAMES);
+    const aiNamesShuffled = shuffleArray(AI_NAMES);
     const ais = [];
 
-    for (let i = 0; i < aiCount; i++) {
+    for (let i = 0; i < humans.length; i++) {
       const profile = AI_PROFILES[Math.floor(Math.random() * AI_PROFILES.length)];
       const fixedRequestChance = Number((0.25 + Math.random() * 0.55).toFixed(2));
       ais.push({
         id: "AI_" + (i + 1) + "_" + Math.random().toString(36).slice(2, 5),
         socketId: null,
-        name: shuffledAiNames[i] || `BOT-${i + 1}`,
+        name: aiNamesShuffled[i] || `BOT-${i + 1}`,
         isAI: true,
         role: "IA",
         aiProfile: profile,
@@ -570,9 +570,9 @@ io.on("connection", (socket) => {
       });
     }
 
-    room.participants = shuffle([...humans, ...ais]);
+    room.participants = shuffleArray([...humans, ...ais]);
     room.roundIndex = 0;
-    startRoutePhase(room);
+    enterRoutePhase(room);
   });
 
   socket.on("route_action", ({ action, targetId, question }) => {
@@ -588,10 +588,12 @@ io.on("connection", (socket) => {
       if (actor.id !== room.agentId || !isFirstOrLast) {
         return socket.emit("error_msg", "Apenas o 1º ou o último Agente podem enviar Pergunta Geral.");
       }
-      const cleanQ = (question || "").trim();
-      if (!cleanQ) return socket.emit("error_msg", "Escreva uma pergunta antes de enviar.");
+      const cleanQuestion = (question || "").trim();
+      if (!cleanQuestion) {
+        return socket.emit("error_msg", "Escreva uma pergunta antes de enviar.");
+      }
       actor.hasActedInRoute = true;
-      triggerGeneralQuestion(room, actor, cleanQ);
+      beginGeneralQuestion(room, actor, cleanQuestion);
       return;
     }
 
@@ -600,13 +602,15 @@ io.on("connection", (socket) => {
       if (!target) return;
       target.suspected = true;
       actor.hasActedInRoute = true;
-      room.agentActivity = `Fase de rota em andamento (${actor.name} registrou uma ação).`;
-      emitRoomState(room);
+      room.agentActivity = `Fase de rota em andamento (${actor.name} usou uma ação).`;
+      syncRoom(room);
       return;
     }
 
     if (action === "consult") {
-      if (actor.usedConsult) return socket.emit("error_msg", "Você já usou Consultar Central nesta partida.");
+      if (actor.usedConsult) {
+        return socket.emit("error_msg", "Você já usou Consultar Central nesta partida.");
+      }
       const target = room.participants.find((p) => p.id === targetId);
       if (!target) return;
       actor.usedConsult = true;
@@ -618,17 +622,19 @@ io.on("connection", (socket) => {
           role: target.role
         });
       }
-      emitRoomState(room);
+      syncRoom(room);
       return;
     }
 
     if (action === "declare_human") {
-      if (actor.usedDeclare) return socket.emit("error_msg", "Você já usou Declarar Humanidade nesta partida.");
+      if (actor.usedDeclare) {
+        return socket.emit("error_msg", "Você já usou Declarar Humanidade nesta partida.");
+      }
       actor.usedDeclare = true;
       actor.declaredHuman = true;
       actor.hasActedInRoute = true;
-      room.agentActivity = `Fase de rota em andamento (${actor.name} registrou uma ação).`;
-      emitRoomState(room);
+      room.agentActivity = `Fase de rota em andamento (${actor.name} usou uma ação).`;
+      syncRoom(room);
     }
   });
 
@@ -638,33 +644,32 @@ io.on("connection", (socket) => {
     const actor = room.participants.find((p) => p.id === socket.data.playerId);
     if (!actor || actor.isAI) return;
 
-    const already = room.questionAnswers.some((a) => a.participantId === actor.id);
-    if (already) return;
+    if (room.questionAnswers.some((a) => a.participantId === actor.id)) return;
 
     room.questionAnswers.push({
       participantId: actor.id,
       name: actor.name,
-      answer: (answer || "").trim() || "(Resposta em branco)"
+      answer: (answer || "").trim() || "(Sem resposta)"
     });
 
-    const allAnswered = room.participants.every((p) =>
+    const everyoneAnswered = room.participants.every((p) =>
       room.questionAnswers.some((a) => a.participantId === p.id)
     );
 
-    if (allAnswered) {
-      clearRoomTimers(room);
+    if (everyoneAnswered) {
+      clearTimers(room);
       room.phase = "answers_board";
-      room.agentActivity = "Todas as respostas recebidas. Aguardando o Host avançar.";
+      room.agentActivity = "Mural de Respostas liberado. Aguardando o Host avançar.";
     }
 
-    emitRoomState(room);
+    syncRoom(room);
   });
 
   socket.on("host_advance_from_route", () => {
     const room = rooms.get(socket.data.roomCode);
     if (!room || socket.data.playerId !== room.hostId) return;
     if (room.phase === "route" || room.phase === "answers_board") {
-      startAgentAnnouncement(room);
+      beginAgentAnnouncement(room);
     }
   });
 
@@ -683,10 +688,10 @@ io.on("connection", (socket) => {
       .every((p) => p.decidedRequest);
 
     if (allDecided) {
-      clearRoomTimers(room);
-      startInspectionPhase(room);
+      clearTimers(room);
+      beginInspectionPhase(room);
     } else {
-      emitRoomState(room);
+      syncRoom(room);
     }
   });
 
@@ -701,7 +706,7 @@ io.on("connection", (socket) => {
     const target = room.participants.find((p) => p.id === targetId);
     if (!target) return;
 
-    processAgentDecision(room, agent, target, Boolean(grant), false);
+    resolveDecision(room, agent, target, Boolean(grant), false);
   });
 
   socket.on("ack_central_report", () => {
@@ -709,7 +714,7 @@ io.on("connection", (socket) => {
     if (!room || room.phase !== "central_report") return;
     const agent = room.participants[room.roundIndex];
     if (!agent || agent.id !== socket.data.playerId) return;
-    proceedAfterRound(room);
+    advanceRound(room);
   });
 
   socket.on("disconnect", () => {
@@ -721,18 +726,18 @@ io.on("connection", (socket) => {
     if (room.phase === "lobby") {
       room.lobbyClients = room.lobbyClients.filter((c) => c.id !== playerId);
       if (room.lobbyClients.length === 0) {
-        clearRoomTimers(room);
+        clearTimers(room);
         rooms.delete(code);
         return;
       }
       if (room.hostId === playerId) {
         room.hostId = room.lobbyClients[0].id;
       }
-      emitRoomState(room);
+      syncRoom(room);
     }
   });
 });
 
 server.listen(PORT, () => {
-  console.log(`Digital Borders server running on port ${PORT}`);
+  console.log(`Digital Borders rodando na porta ${PORT}`);
 });
